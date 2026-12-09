@@ -83,7 +83,15 @@ describe("MiniMax provider adapter", () => {
 
   it("defaults to Flash while preserving explicit, legacy, and non-MiniMax choices", () => {
     const adapter = createMiniMaxAdapter({ apiKey: "test-key" });
-    expect(getModelIds("minimax")).toEqual(["MiniMax-M3.1-Flash", "MiniMax-M3"]);
+    expect(getModelIds("minimax")).toEqual(["MiniMax-M3.1-Flash", "MiniMax-M4", "MiniMax-M3"]);
+    expect(getModelInfo("MiniMax-M4")).toMatchObject({
+      contextWindow: 1_000_000,
+      maxOutputTokens: 262_144,
+      inputPrice: 0.8,
+      outputPrice: 3.1,
+      cacheReadPrice: 0.05,
+      thinking: ["adaptive"],
+    });
     expect(getDefaultModel("minimax")).toBe("MiniMax-M3.1-Flash");
     expect(adapter.defaultModelId).toBe("MiniMax-M3.1-Flash");
     expect(adapter.defaultTitleModelId).toBe("MiniMax-M3.1-Flash");
@@ -119,44 +127,46 @@ describe("MiniMax provider adapter", () => {
     ).toEqual([{ name: "legacy", model: "MiniMax-M2.7", instruction: "Keep this model" }]);
   });
 
-  it.each([
-    ["global_en", undefined, "max"],
-    ["cn_zh", "low", "low"],
-    ["global_en", "medium", "medium"],
-    ["cn_zh", "high", "high"],
-    ["global_en", "max", "max"],
-    ["cn_zh", "xhigh", "xhigh"],
-  ] as const)("serializes Flash effort at the SDK HTTP boundary (%s, %s)", async (region, override, expected) => {
-    vi.mocked(settings.getReasoningEffortForModel).mockReturnValue(override as ReasoningEffort | undefined);
-    const fetchMock = vi.fn(
-      async (_input: unknown, _init?: unknown) =>
-        new Response(
-          JSON.stringify({
-            id: "chatcmpl-flash",
-            model: "MiniMax-M3.1-Flash",
-            choices: [{ index: 0, message: { role: "assistant", content: "ok" }, finish_reason: "stop" }],
-            usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-          }),
-          { status: 200, headers: { "content-type": "application/json" } },
-        ),
-    );
-    const adapter = createMiniMaxAdapter({ apiKey: "test-key", region, fetch: fetchMock as FetchFunction });
-    const runtime = adapter.resolveRuntime(adapter.defaultModelId);
-    const result = await generateText({
-      model: runtime.model,
-      providerOptions: runtime.providerOptions,
-      prompt: "Say ok",
+  describe.each(["MiniMax-M3.1-Flash", "MiniMax-M4"])("%s adaptive reasoning", (modelId) => {
+    it.each([
+      ["global_en", undefined, "max"],
+      ["cn_zh", "low", "low"],
+      ["global_en", "medium", "medium"],
+      ["cn_zh", "high", "high"],
+      ["global_en", "max", "max"],
+      ["cn_zh", "xhigh", "xhigh"],
+    ] as const)("serializes effort at the SDK HTTP boundary (%s, %s)", async (region, override, expected) => {
+      vi.mocked(settings.getReasoningEffortForModel).mockReturnValue(override as ReasoningEffort | undefined);
+      const fetchMock = vi.fn(
+        async (_input: unknown, _init?: unknown) =>
+          new Response(
+            JSON.stringify({
+              id: "chatcmpl-test",
+              model: modelId,
+              choices: [{ index: 0, message: { role: "assistant", content: "ok" }, finish_reason: "stop" }],
+              usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+      );
+      const adapter = createMiniMaxAdapter({ apiKey: "test-key", region, fetch: fetchMock as FetchFunction });
+      const runtime = adapter.resolveRuntime(modelId);
+      const result = await generateText({
+        model: runtime.model,
+        providerOptions: runtime.providerOptions,
+        prompt: "Say ok",
+      });
+      expect(result.text).toBe("ok");
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const [input, init] = fetchMock.mock.calls[0] as [unknown, RequestInit];
+      expect(String(input)).toBe(`${MINIMAX_ENDPOINTS[region]}/chat/completions`);
+      expect(new Headers(init.headers).get("authorization")).toBe("Bearer test-key");
+      const body = JSON.parse(String(init.body));
+      expect(body).toMatchObject({ model: modelId, reasoning_effort: expected });
+      expect(body).not.toHaveProperty("thinking");
+      expect(body).not.toHaveProperty("service_tier");
+      expect(body).not.toHaveProperty("xai");
     });
-    expect(result.text).toBe("ok");
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const [input, init] = fetchMock.mock.calls[0] as [unknown, RequestInit];
-    expect(String(input)).toBe(`${MINIMAX_ENDPOINTS[region]}/chat/completions`);
-    expect(new Headers(init.headers).get("authorization")).toBe("Bearer test-key");
-    const body = JSON.parse(String(init.body));
-    expect(body).toMatchObject({ model: "MiniMax-M3.1-Flash", reasoning_effort: expected });
-    expect(body).not.toHaveProperty("thinking");
-    expect(body).not.toHaveProperty("service_tier");
-    expect(body).not.toHaveProperty("xai");
   });
 
   it("sends the API key and selected endpoint through the OpenAI-compatible chat path", async () => {

@@ -91,6 +91,23 @@ export const MODELS: ModelInfo[] = [
     description: "Recommended MiniMax model with adjustable thinking depth",
   },
   {
+    id: "MiniMax-M4",
+    name: "MiniMax M4",
+    provider: "minimax",
+    contextWindow: 1_000_000,
+    maxOutputTokens: 262_144,
+    inputPrice: 0.8,
+    outputPrice: 3.1,
+    cacheReadPrice: 0.05,
+    cacheWritePrice: null,
+    inputModalities: ["text", "image", "video"],
+    thinking: ["adaptive"],
+    reasoning: true,
+    supportsReasoningEffort: true,
+    defaultReasoningEffort: "max",
+    description: "Multimodal reasoning model with adjustable thinking depth",
+  },
+  {
     id: "MiniMax-M3",
     name: "MiniMax M3",
     provider: "minimax",
@@ -175,7 +192,7 @@ export function isKnownModelId(modelId: string): boolean {
 export function getSupportedReasoningEfforts(modelId: string): ReasoningEffort[] {
   const modelInfo = getModelInfo(modelId);
   if (!modelInfo?.supportsReasoningEffort) return [];
-  if (modelInfo.id === "MiniMax-M3.1-Flash") return ["low", "medium", "high", "xhigh", "max"];
+  if (modelInfo.provider === "minimax") return ["low", "medium", "high", "xhigh", "max"];
   // grok-3-mini supports reasoning_effort per xAI docs
   // It supports "low" and "high" efforts
   return ["low", "high"];
