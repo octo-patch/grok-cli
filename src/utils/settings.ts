@@ -170,6 +170,7 @@ export function loadValidSubAgents(provider?: ProviderKind): CustomSubagentConfi
 
 export interface UserSettings {
   apiKey?: string;
+  apiKeyProvider?: ProviderKind;
   provider?: ProviderKind;
   defaultModel?: string;
   recapsEnabled?: boolean;
@@ -224,7 +225,6 @@ export function saveUserSettings(partial: Partial<UserSettings>): void {
   const next: UserSettings = {
     ...current,
     ...partial,
-    ...(partial.apiKey !== undefined ? { apiKey: partial.apiKey } : {}),
     ...(partial.provider !== undefined ? { provider: normalizeProvider(partial.provider) } : {}),
     ...(partial.defaultModel !== undefined ? { defaultModel: normalizeModelId(partial.defaultModel) } : {}),
     ...(partial.sandboxMode !== undefined ? { sandboxMode: normalizeSandboxMode(partial.sandboxMode) } : {}),
@@ -293,6 +293,12 @@ export function saveUserSettings(partial: Partial<UserSettings>): void {
       : {}),
   };
 
+  if (partial.apiKey !== undefined) {
+    next.apiKeyProvider = normalizeProvider(partial.provider ?? current.provider);
+  } else if (current.apiKey && current.apiKeyProvider === undefined) {
+    // Bind legacy keys to their original provider before saving a provider switch.
+    next.apiKeyProvider = normalizeProvider(current.provider);
+  }
   writeJson(USER_SETTINGS_PATH, next);
 }
 
@@ -336,11 +342,8 @@ export function getApiKey(provider: ProviderKind = getActiveProvider()): string 
   if (environmentKey) return environmentKey;
 
   const settings = loadUserSettings();
-  if (settings.provider === "minimax" || settings.provider === "xai") {
-    return settings.provider === provider ? settings.apiKey : undefined;
-  }
-
-  return provider === "xai" ? settings.apiKey : undefined;
+  const keyProvider = normalizeProvider(settings.apiKeyProvider ?? settings.provider);
+  return keyProvider === provider ? settings.apiKey : undefined;
 }
 
 export function getBaseURL(provider: ProviderKind = getActiveProvider()): string {

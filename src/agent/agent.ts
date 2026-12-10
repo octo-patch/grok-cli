@@ -1872,8 +1872,6 @@ export class Agent {
     await this.consumeBackgroundNotifications();
     const userModelMessages = await buildVisionUserMessages(userMessage, this.bash.getCwd(), signal);
     const userModelMessage = userModelMessages[0] ?? ({ role: "user", content: userMessage } satisfies ModelMessage);
-    this.messages.push(userModelMessage);
-    this.messageSeqs.push(null);
 
     const provider = this.requireProvider();
     const subagents = loadValidSubAgents(this.providerKind);
@@ -1904,6 +1902,9 @@ export class Agent {
       }
       return;
     }
+
+    this.messages.push(userModelMessage);
+    this.messageSeqs.push(null);
 
     if (this.batchApi) {
       try {
