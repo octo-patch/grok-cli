@@ -4,10 +4,11 @@ import path from "path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeDatabase } from "./db";
 import { SessionStore } from "./sessions";
+import { listSessionUsage, recordUsageEvent } from "./usage";
 
 const originalHome = process.env.HOME;
 
-describe("SessionStore recap persistence", () => {
+describe("session persistence", () => {
   const tempRoot = path.join(process.cwd(), ".tmp-session-tests");
   let tempHome = "";
   let tempCwd = "";
@@ -28,6 +29,23 @@ describe("SessionStore recap persistence", () => {
     fs.rmSync(tempHome, { recursive: true, force: true });
     fs.rmSync(tempCwd, { recursive: true, force: true });
     fs.rmSync(tempRoot, { recursive: true, force: true });
+  });
+
+  it.each([
+    { model: "MiniMax-M4", details: { cacheReadTokens: 600 }, expectedCost: 381 },
+    { model: "MiniMax-M4", details: { cacheReadTokens: 1000 }, expectedCost: 81 },
+    { model: "MiniMax-M4", details: undefined, expectedCost: 831 },
+    { model: "MiniMax-M4", details: { cacheReadTokens: -1 }, expectedCost: 831 },
+    { model: "MiniMax-M4", details: { cacheReadTokens: 1001 }, expectedCost: 831 },
+    { model: "MiniMax-M4", details: { cacheReadTokens: 600, cacheWriteTokens: 401 }, expectedCost: 831 },
+    { model: "MiniMax-M4", details: { cacheWriteTokens: 300 }, expectedCost: 831 },
+    { model: "MiniMax-M2.7", details: { cacheReadTokens: 100, cacheWriteTokens: 300 }, expectedCost: 311 },
+  ])("records $expectedCost microdollars for $model with cache usage $details", ({ model, details, expectedCost }) => {
+    const session = new SessionStore(tempCwd).createSession(model, "agent", tempCwd);
+    recordUsageEvent(session.id, "message", model, { inputTokens: 1000, outputTokens: 10, inputTokenDetails: details });
+    expect(listSessionUsage(session.id)).toMatchObject([
+      { model, inputTokens: 1000, outputTokens: 10, totalTokens: 1010, costMicros: expectedCost },
+    ]);
   });
 
   it("stores and reloads the latest recap metadata with the session", () => {

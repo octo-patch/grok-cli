@@ -17,6 +17,7 @@ interface UsageRow {
 
 export interface TokenUsageLike {
   inputTokens?: number;
+  inputTokenDetails?: { cacheReadTokens?: number; cacheWriteTokens?: number };
   outputTokens?: number;
   totalTokens?: number;
 }
@@ -35,7 +36,7 @@ export function recordUsageEvent(
   const totalTokens = usage.totalTokens ?? inputTokens + outputTokens;
   if (inputTokens <= 0 && outputTokens <= 0 && totalTokens <= 0) return;
 
-  const costMicros = estimateCostMicros(model, inputTokens, outputTokens);
+  const costMicros = estimateCostMicros(model, inputTokens, outputTokens, usage.inputTokenDetails);
   getDatabase()
     .prepare(`
     INSERT INTO usage_events (
@@ -91,8 +92,28 @@ export function listSessionUsage(sessionId: string): UsageEvent[] {
   }));
 }
 
-function estimateCostMicros(model: string, inputTokens: number, outputTokens: number): number {
+function estimateCostMicros(
+  model: string,
+  inputTokens: number,
+  outputTokens: number,
+  details: TokenUsageLike["inputTokenDetails"],
+): number {
   const info = getModelInfo(model);
   if (!info) return 0;
-  return Math.round(inputTokens * info.inputPrice + outputTokens * info.outputPrice);
+  const read = details?.cacheReadTokens ?? 0;
+  const written = details?.cacheWriteTokens ?? 0;
+  const outputCost = outputTokens * info.outputPrice;
+  if (
+    !Number.isSafeInteger(read) ||
+    !Number.isSafeInteger(written) ||
+    read < 0 ||
+    written < 0 ||
+    read + written > inputTokens
+  ) {
+    return Math.round(inputTokens * info.inputPrice + outputCost);
+  }
+  const uncachedCost = (inputTokens - read - written) * info.inputPrice;
+  const cacheCost =
+    read * (info.cacheReadPrice ?? info.inputPrice) + written * (info.cacheWritePrice ?? info.inputPrice);
+  return Math.round(uncachedCost + cacheCost + outputCost);
 }

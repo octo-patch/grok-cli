@@ -51,6 +51,7 @@ import {
   loadTranscriptState,
   recordUsageEvent,
   SessionStore,
+  type TokenUsageLike,
 } from "../storage/index";
 import { BashTool } from "../tools/bash";
 import { type ScheduleDaemonStatus, ScheduleManager, type StoredSchedule } from "../tools/schedule";
@@ -934,11 +935,7 @@ export class Agent {
     return sections.join("\n\n");
   }
 
-  private recordUsage(
-    usage?: { totalTokens?: number; inputTokens?: number; outputTokens?: number },
-    source: UsageSource = "message",
-    model = this.modelId,
-  ): void {
+  private recordUsage(usage?: TokenUsageLike, source: UsageSource = "message", model = this.modelId): void {
     if (!usage) return;
     if (this.session) {
       recordUsageEvent(this.session.id, source, model, usage);
